@@ -3,9 +3,9 @@
 [![Project Page](https://img.shields.io/badge/Project-Page-green)](https://apple-aiml-research.github.io/ml-amp/)
 [![arXiv](https://img.shields.io/badge/arXiv-2611.09892-b31b1b.svg)](https://arxiv.org/abs/2611.09892)
 
-*Chen Chen&dagger;, Omid Bagherieh&dagger;, Naveen Nikamanth Appiah Balaji&dagger;, Jesse T. Gonzalez&dagger;, Negin Heravi&dagger;, Fahad Islam&dagger;,
+*Omid Bagherieh&dagger;, Naveen Nikamanth Appiah Balaji&dagger;, Chen Chen&dagger;, Jesse T. Gonzalez&dagger;, Negin Heravi&dagger;, Fahad Islam&dagger;,
 Xueting Li&dagger;, Jean-Baptiste Regli&dagger;, Kejia Ren&dagger;, Petr &Scaron;vec&dagger;, David J. Yoon&dagger;, Matthias M&uuml;ller and Vladlen Koltun*
-(2026). &dagger; Equal contribution.
+(2026). &dagger; Equal contribution, in alphabetical order.
 
 This repository contains AMP1, the agentic manipulation policy from the paper, and the code to reproduce
 the paper's results on RoboLab-120, on CaP-Gym's LIBERO-PRO, robosuite and BEHAVIOR-1K suites, and on
@@ -65,9 +65,9 @@ If you find this work useful, please cite:
 ```bibtex
 @article{2026amp,
   title   = {On Agentic Manipulation Policies},
-  author  = {Chen, Chen and
-             Bagherieh, Omid and
+  author  = {Bagherieh, Omid and
              Appiah Balaji, Naveen Nikamanth and
+             Chen, Chen and
              Gonzalez, Jesse T. and
              Heravi, Negin and
              Islam, Fahad and
