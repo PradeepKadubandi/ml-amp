@@ -665,6 +665,94 @@
     "construction_note": "CaP-X's b1k_clean_a_trumpet.yaml builds r1pro_primitives.yaml, whose scene_model is house_double_floor_lower; the challenge stages clean_a_trumpet in house_double_floor_upper (b1k joylo/sampled_task/available_tasks.yaml), where its instances are. AMP loads r1pro_primitives.yaml unchanged but for scene_model.",
     "instances": "2025_public_test",
     "horizon": "2x_human_mean"
+   },
+   "b1k_cook_cabbage": {
+    "task_set": "capgym_b1k",
+    "source": "env_configs/r1pro/b1k_cook_cabbage.yaml",
+    "low_level": "_target_",
+    "env_class": "capx.envs.simulators.r1pro_b1k.R1ProBehaviourLowLevel",
+    "low_level_kwargs": {
+     "controller_cfg": "r1pro_primitives.yaml",
+     "activity_name": "cook_cabbage"
+    },
+    "controller_cfg": "r1pro_primitives.yaml",
+    "activity_name": "cook_cabbage",
+    "scene_model": "house_single_floor",
+    "official_scene": "house_single_floor",
+    "trials": 10,
+    "instruction": "From the kitchen refrigerator, take the cabbage and the chili, dice them on the chopping board with the knife, cook the diced cabbage and diced chili in the frying pan on the stove, and leave the cooked, diced cabbage and cooked, diced chili in the frying pan.",
+    "instruction_source": "capx/third_party/b1k/docs/challenge/task_data.json:465",
+    "scoring": "b1k_q",
+    "construction": "derives_scene",
+    "construction_note": "CaP-X's b1k_cook_cabbage.yaml builds r1pro_primitives.yaml, whose scene_model is house_double_floor_lower; the challenge stages cook_cabbage in house_single_floor (b1k joylo/sampled_task/available_tasks.yaml), where its instances are. AMP loads r1pro_primitives.yaml unchanged but for scene_model.",
+    "instances": "2025_public_test",
+    "horizon": "2x_human_mean"
+   },
+   "b1k_clean_a_patio": {
+    "task_set": "capgym_b1k",
+    "source": "env_configs/r1pro/b1k_clean_a_patio.yaml",
+    "low_level": "_target_",
+    "env_class": "capx.envs.simulators.r1pro_b1k.R1ProBehaviourLowLevel",
+    "low_level_kwargs": {
+     "controller_cfg": "r1pro_primitives.yaml",
+     "activity_name": "clean_a_patio"
+    },
+    "controller_cfg": "r1pro_primitives.yaml",
+    "activity_name": "clean_a_patio",
+    "scene_model": "house_double_floor_lower",
+    "official_scene": "house_double_floor_lower",
+    "trials": 10,
+    "instruction": "Pick up the broom in the garden and sweep the mud off the patio floor until the floor is no longer covered in mud.",
+    "instruction_source": "capx/third_party/b1k/docs/challenge/task_data.json:410",
+    "scoring": "b1k_q",
+    "construction": "derives_scene",
+    "construction_note": "CaP-X's b1k_clean_a_patio.yaml builds r1pro_primitives.yaml, whose scene_model, house_double_floor_lower, is already the challenge's scene for clean_a_patio (b1k joylo/sampled_task/available_tasks.yaml); the derived config is the same file.",
+    "instances": "2025_public_test",
+    "horizon": "2x_human_mean"
+   },
+   "b1k_hanging_pictures": {
+    "task_set": "capgym_b1k",
+    "source": "env_configs/r1pro/b1k_hanging_pictures.yaml",
+    "low_level": "_target_",
+    "env_class": "capx.envs.simulators.r1pro_b1k.R1ProBehaviourLowLevel",
+    "low_level_kwargs": {
+     "controller_cfg": "r1pro_primitives.yaml",
+     "activity_name": "hanging_pictures"
+    },
+    "controller_cfg": "r1pro_primitives.yaml",
+    "activity_name": "hanging_pictures",
+    "scene_model": "house_double_floor_lower",
+    "official_scene": "house_double_floor_lower",
+    "trials": 10,
+    "instruction": "Pick up the poster from the kitchen countertop and hang it on one of the wall nails in the kitchen.",
+    "instruction_source": "capx/third_party/b1k/docs/challenge/task_data.json:388",
+    "scoring": "b1k_q",
+    "construction": "derives_scene",
+    "construction_note": "CaP-X's b1k_hanging_pictures.yaml builds r1pro_primitives.yaml, whose scene_model, house_double_floor_lower, is already the challenge's scene for hanging_pictures (b1k joylo/sampled_task/available_tasks.yaml); the derived config is the same file.",
+    "instances": "2025_public_test",
+    "horizon": "2x_human_mean"
+   },
+   "b1k_attach_a_camera_to_a_tripod": {
+    "task_set": "capgym_b1k",
+    "source": "env_configs/r1pro/b1k_attach_a_camera_to_a_tripod.yaml",
+    "low_level": "_target_",
+    "env_class": "capx.envs.simulators.r1pro_b1k.R1ProBehaviourLowLevel",
+    "low_level_kwargs": {
+     "controller_cfg": "r1pro_primitives.yaml",
+     "activity_name": "attach_a_camera_to_a_tripod"
+    },
+    "controller_cfg": "r1pro_primitives.yaml",
+    "activity_name": "attach_a_camera_to_a_tripod",
+    "scene_model": "house_double_floor_upper",
+    "official_scene": "house_double_floor_upper",
+    "trials": 10,
+    "instruction": "Attach the digital camera to the camera tripod in the bedroom.",
+    "instruction_source": "capx/third_party/b1k/docs/challenge/task_data.json:399",
+    "scoring": "b1k_q",
+    "construction": "derives_scene",
+    "construction_note": "CaP-X's b1k_attach_a_camera_to_a_tripod.yaml builds r1pro_primitives.yaml, whose scene_model is house_double_floor_lower; the challenge stages attach_a_camera_to_a_tripod in house_double_floor_upper (b1k joylo/sampled_task/available_tasks.yaml), where its instances are. AMP loads r1pro_primitives.yaml unchanged but for scene_model.",
+    "instances": "2025_public_test",
+    "horizon": "2x_human_mean"
    }
   },
   "excluded_variants": [

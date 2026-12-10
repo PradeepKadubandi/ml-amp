@@ -259,7 +259,9 @@ BEHAVIOR-1K). The launcher prints the same count at the end.
 `--corpus behavior-1k-challenge` runs CaP-X's `env_configs/r1pro/b1k_<activity>.yaml` tasks the way
 OmniGibson's challenge evaluator (`learning/eval.py` at the pinned b1k commit) does, so its scores
 compare with the challenge's (Q, partial credit per goal predicate). It needs the BEHAVIOR install
-of section 1 and no other data. Tasks so far: `b1k_clean_a_trumpet`.
+of section 1 and no other data. Tasks so far: the five 2025-challenge tasks `b1k_clean_a_trumpet`,
+`b1k_cook_cabbage`, `b1k_clean_a_patio`, `b1k_hanging_pictures` and
+`b1k_attach_a_camera_to_a_tripod`.
 
 | | CaP-X `b1k_<activity>.yaml` as shipped | `behavior-1k-challenge` |
 |---|---|---|

@@ -70,7 +70,9 @@ CHALLENGE_CONSTRUCTION = "derives_scene"
 CHALLENGE_INSTANCES = "2025_public_test"
 CHALLENGE_HORIZON = "2x_human_mean"
 CHALLENGE_PUBLIC_INSTANCES = 10
-BEHAVIOR_CHALLENGE_TRIALS = {"b1k_clean_a_trumpet": CHALLENGE_PUBLIC_INSTANCES}
+BEHAVIOR_CHALLENGE_TRIALS = {t: CHALLENGE_PUBLIC_INSTANCES for t in (
+    "b1k_clean_a_trumpet", "b1k_cook_cabbage", "b1k_clean_a_patio", "b1k_hanging_pictures",
+    "b1k_attach_a_camera_to_a_tripod")}
 BEHAVIOR_CHALLENGE_NOTE = (
     "episode k runs the challenge's public test instance k (test_instances.csv), as "
     "OmniGibson's learning/eval.py does; the env is CaP-X's base controller config with only "
