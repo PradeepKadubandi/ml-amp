@@ -49,7 +49,13 @@ def step_both(env, a: np.ndarray, step_kw: dict) -> None:
 
 
 def world_frame_action(robot, q):
-    """robot.q_to_action of q, its base made world-frame first (r1pro_b1k.py:766)."""
-    from omnigibson.action_primitives.curobo import holonomic_base_command_in_world_frame
+    """robot.q_to_action of q, its base made world-frame first (r1pro_b1k.py:766). OmniGibson
+    v3.9 removed holonomic_base_command_in_world_frame: its q_to_action takes the root-frame base
+    itself."""
+    try:
+        from omnigibson.action_primitives.curobo import holonomic_base_command_in_world_frame
+    except ImportError:
+        from amp.robots.capgym.b1k2026 import world_frame_action as v39
 
+        return v39(robot, q)
     return robot.q_to_action(holonomic_base_command_in_world_frame(robot, q))
