@@ -51,7 +51,7 @@ BEHAVIOR_TASK_SET = "capgym_b1k"
 BEHAVIOR_SOURCE = "env_configs/r1pro"
 BEHAVIOR_ENV_CLASS = "capx.envs.simulators.r1pro_b1k.R1ProBehaviourLowLevel"
 BEHAVIOR_VARIANTS = ("_oracle", "_multiturn_vdm")
-BEHAVIOR_PREFIXES = ("r1pro_",)
+BEHAVIOR_PREFIXES = ("r1pro_", "b1k_")
 BEHAVIOR_PAPER_TRIALS = {"r1pro_pick_up_radio": 25, "r1pro_pick_up_trash": 25}
 BEHAVIOR_PAPER_NOTE = ("25 trials per task, as the CaP-X paper reports (Table 3); the shipped "
                        "radio config's trials: 20 is a CLI default")
@@ -61,6 +61,23 @@ LOAD_TIMEOUT_S = {BEHAVIOR_TASK_SET: 1800.0}
 NO_ESTIMATE = 0.0
 BEHAVIOR_CONSTRUCTION = "constructs"
 BEHAVIOR_SCORING = "capx_lift"
+
+# The BEHAVIOR Challenge 2025 protocol on CaP-X's generic b1k_<activity> configs: the challenge's
+# own scene for the activity, its public test instances, its step budget and its Q score
+# (OmniGibson's TaskMetric: 1 on success, else the best fraction of goal predicates newly made true).
+CHALLENGE_SCORING = "b1k_q"
+CHALLENGE_CONSTRUCTION = "derives_scene"
+CHALLENGE_INSTANCES = "2025_public_test"
+CHALLENGE_HORIZON = "2x_human_mean"
+CHALLENGE_PUBLIC_INSTANCES = 10
+BEHAVIOR_CHALLENGE_TRIALS = {"b1k_clean_a_trumpet": CHALLENGE_PUBLIC_INSTANCES}
+BEHAVIOR_CHALLENGE_NOTE = (
+    "episode k runs the challenge's public test instance k (test_instances.csv), as "
+    "OmniGibson's learning/eval.py does; the env is CaP-X's base controller config with only "
+    "scene_model set to the challenge's scene for the activity (available_tasks.yaml); the "
+    "horizon is eval.py's default, 2x the mean human demo length")
+BEHAVIOR_SCORINGS = {BEHAVIOR_SCORING: BEHAVIOR_CONSTRUCTION,
+                     CHALLENGE_SCORING: CHALLENGE_CONSTRUCTION}
 
 EMBODIMENTS = {"capgym_libero": "capx_libero_panda",
                "capgym_robosuite_cube": "capx_robosuite_panda",
@@ -96,6 +113,9 @@ ROWS = (
     Row("behavior-1k", BEHAVIOR_SOURCE, batch=False, behavior=True,
         tasks=tuple(BEHAVIOR_PAPER_TRIALS), trials=tuple(BEHAVIOR_PAPER_TRIALS.items()),
         trials_note=BEHAVIOR_PAPER_NOTE),
+    Row("behavior-1k-challenge", BEHAVIOR_SOURCE, batch=False, behavior=True,
+        tasks=tuple(BEHAVIOR_CHALLENGE_TRIALS), trials=tuple(BEHAVIOR_CHALLENGE_TRIALS.items()),
+        trials_note=BEHAVIOR_CHALLENGE_NOTE),
 )
 _ROWS = {r.name: r for r in ROWS}
 BENCHMARK = Benchmark(name="capgym", task_sets=SUPPORTED_TASK_SETS,
@@ -194,10 +214,17 @@ class BehaviorTask:
     instruction_source: str
     scoring: str
     construction: str
+    instances: str | None = None
+    horizon: str | None = None
 
     @property
     def episode_length_s(self) -> None:
         return None
+
+    @property
+    def challenge(self) -> bool:
+        """Run under the BEHAVIOR Challenge protocol (CHALLENGE_SCORING), not CaP-X's lift check."""
+        return self.scoring == CHALLENGE_SCORING
 
 
 @dataclass(frozen=True)
@@ -370,9 +397,10 @@ BEHAVIOR_STR_FIELDS = ("low_level", "controller_cfg", "activity_name", "scene_mo
 BEHAVIOR_KEYS = frozenset((
     "task_set", "source", "low_level", "env_class", "low_level_kwargs", "controller_cfg",
     "activity_name", "scene_model", "official_scene", "trials", "instruction",
-    "instruction_source", "scoring", "construction", "construction_note"))
+    "instruction_source", "scoring", "construction", "construction_note", "instances", "horizon"))
 BEHAVIOR_SECTION_KEYS = frozenset(("b1k_commit", "tasks", "excluded_variants"))
-_BEHAVIOR_GOAL_SOURCE = r"(?:env_configs/r1pro/\w+\.yaml|capx/envs/tasks/r1pro/\w+\.py):\d+"
+_BEHAVIOR_GOAL_SOURCE = (r"(?:env_configs/r1pro/\w+\.yaml|capx/envs/tasks/r1pro/\w+\.py"
+                         r"|capx/third_party/b1k/docs/challenge/task_data\.json):\d+")
 
 
 def _behavior_task(path, name: str, d) -> BehaviorTask:
@@ -403,13 +431,33 @@ def _behavior_task(path, name: str, d) -> BehaviorTask:
     if not re.fullmatch(_BEHAVIOR_GOAL_SOURCE, d["instruction_source"]):
         _fail(path, f"{where}: instruction_source must match {_BEHAVIOR_GOAL_SOURCE}, got "
                     f"{d['instruction_source']!r}")
-    for key, want in (("scoring", BEHAVIOR_SCORING), ("construction", BEHAVIOR_CONSTRUCTION)):
-        if d.get(key) != want:
-            _fail(path, f"{where}: {key} {d.get(key)!r} is not {want!r}")
+    scoring = d.get("scoring")
+    if scoring not in BEHAVIOR_SCORINGS:
+        _fail(path, f"{where}: scoring {scoring!r} is not one of {sorted(BEHAVIOR_SCORINGS)}")
+    if d.get("construction") != BEHAVIOR_SCORINGS[scoring]:
+        _fail(path, f"{where}: construction {d.get('construction')!r} is not "
+                    f"{BEHAVIOR_SCORINGS[scoring]!r} (scoring {scoring})")
+    challenge = scoring == CHALLENGE_SCORING
+    for key, want in (("instances", CHALLENGE_INSTANCES), ("horizon", CHALLENGE_HORIZON)):
+        if d.get(key) != (want if challenge else None):
+            _fail(path, f"{where}: {key} {d.get(key)!r} is not "
+                        f"{want if challenge else None!r} (scoring {scoring})")
+    if challenge:
+        if not name.startswith("b1k_") or name != f"b1k_{d['activity_name']}":
+            _fail(path, f"{where}: a {scoring} task is CaP-X's b1k_<activity_name> config")
+        if d["scene_model"] != d["official_scene"]:
+            _fail(path, f"{where}: scene_model {d['scene_model']!r} must be the challenge's "
+                        f"scene {d['official_scene']!r}")
+        if d["low_level_kwargs"].get("activity_name") != d["activity_name"]:
+            _fail(path, f"{where}: low_level_kwargs.activity_name must be {d['activity_name']!r}")
+        if not 1 <= d["trials"] <= CHALLENGE_PUBLIC_INSTANCES:
+            _fail(path, f"{where}: trials {d['trials']} exceed the challenge's "
+                        f"{CHALLENGE_PUBLIC_INSTANCES} public test instances")
     return BehaviorTask(name=name, **{k: d[k] for k in (
         "task_set", "source", "low_level", "env_class", "low_level_kwargs", "controller_cfg",
         "activity_name", "scene_model", "official_scene", "trials", "instruction",
-        "instruction_source", "scoring", "construction")})
+        "instruction_source", "scoring", "construction")},
+        instances=d.get("instances"), horizon=d.get("horizon"))
 
 
 def _behavior(path, raw) -> tuple[dict[str, BehaviorTask], str | None, tuple[str, ...]]:
@@ -606,6 +654,7 @@ def _behavior_spec(t: BehaviorTask, task: str, episode: int) -> dict:
             "low_level_kwargs": dict(t.low_level_kwargs), "controller_cfg": t.controller_cfg,
             "activity_name": t.activity_name, "scene_model": t.scene_model,
             "scoring": t.scoring, "construction": t.construction,
+            "instances": t.instances, "horizon": t.horizon,
             "max_steps": None, "episode_length_s": None, "instruction": t.instruction,
             "instruction_source": t.instruction_source}
 
@@ -760,7 +809,8 @@ def _behavior_meta(row: Row, m: Manifest, listed: list[BehaviorTask],
             "configs": {t.name: {"source": t.source, "activity_name": t.activity_name,
                                  "controller_cfg": t.controller_cfg, "scene_model": t.scene_model,
                                  "official_scene": t.official_scene, "scoring": t.scoring,
-                                 "trials": t.trials, "construction": t.construction}
+                                 "trials": t.trials, "construction": t.construction,
+                                 "instances": t.instances, "horizon": t.horizon}
                         for t in listed}}
     if row.trials_note:
         meta["trials_note"] = row.trials_note

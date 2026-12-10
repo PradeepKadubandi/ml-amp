@@ -15,6 +15,8 @@ clock. Rerunning with the same --output skips the units already final.
 
 from __future__ import annotations
 
+import dataclasses
+
 import argparse
 import contextlib
 import json
@@ -384,6 +386,10 @@ def parser() -> argparse.ArgumentParser:
                     help="the CaP-X BEHAVIOR venv's python (default $AMP_CAPX_BEHAVIOR_PYTHON)")
     ap.add_argument("--max-retries", type=int, default=None,
                     help="re-runs of a unit that ended infra_error (default 2)")
+    ap.add_argument("--max-cost-usd", type=float, default=None,
+                    help="stop an episode's agent once its model cost reaches this (USD; it may "
+                         "overshoot by the call in flight); the episode is still graded. Default: "
+                         "the profile's limit")
     return ap
 
 
@@ -391,6 +397,10 @@ def build_study(a: argparse.Namespace, tasks: Sequence[str]) -> Study:
     from amp import benchmarks
 
     agent = make_profile(a.model, a.reasoning, a.prompt, **vision.profile_kwargs(a))
+    if a.max_cost_usd is not None:
+        if a.max_cost_usd <= 0:
+            raise SystemExit("--max-cost-usd must be positive")
+        agent = dataclasses.replace(agent, max_cost_usd=a.max_cost_usd)
     arms = tuple(Arm(h.strip(), agent) for h in a.harness.split(",") if h.strip())
     vision.check(arms, a.sandbox)
     proto = EvalProtocol(sandbox=a.sandbox, idle_timeout_s=a.idle_timeout_s,

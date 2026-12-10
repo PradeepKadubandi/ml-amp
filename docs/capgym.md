@@ -9,6 +9,10 @@ The paper evaluates AMP1 on three suites of CaP-Gym, the benchmark of
 | `robosuite` | `cube_lifting`, `cube_stack`, `cube_restack`, `nut_assembly`, `spill_wipe`, `two_arm_lift`, `two_arm_handover` | 100 | robosuite 1.5.1, MuJoCo |
 | `behavior-1k` | `r1pro_pick_up_radio`, `r1pro_pick_up_trash` (Pick up Soda Can) | 25 | BEHAVIOR-1K: OmniGibson 3.7.2 on Isaac Sim 4.5 |
 
+A fourth corpus, `behavior-1k-challenge`, runs CaP-X's generic `b1k_<activity>` configs under the
+BEHAVIOR Challenge 2025 protocol instead of CaP-X's lift check. It is not part of the paper; see
+[BEHAVIOR Challenge tasks](#behavior-challenge-tasks) below.
+
 CaP-X's extras conflict, so each simulator family runs CaP-X's own code in its own venv:
 
 | Family | Interpreter variable | Python |
@@ -249,3 +253,37 @@ under a directory the kernel sandbox binds.
 The paper's success rate for a corpus is `summary.json`'s `total.success_rate` for the
 configuration: successes over scored episodes (3,000 for LIBERO-PRO, 700 for robosuite, 50 for
 BEHAVIOR-1K). The launcher prints the same count at the end.
+
+## BEHAVIOR Challenge tasks
+
+`--corpus behavior-1k-challenge` runs CaP-X's `env_configs/r1pro/b1k_<activity>.yaml` tasks the way
+OmniGibson's challenge evaluator (`learning/eval.py` at the pinned b1k commit) does, so its scores
+compare with the challenge's (Q, partial credit per goal predicate). It needs the BEHAVIOR install
+of section 1 and no other data. Tasks so far: `b1k_clean_a_trumpet`.
+
+| | CaP-X `b1k_<activity>.yaml` as shipped | `behavior-1k-challenge` |
+|---|---|---|
+| Scene | `r1pro_primitives.yaml`'s `house_double_floor_lower` | the activity's challenge scene (`joylo/sampled_task/available_tasks.yaml`); only the `scene_model` line of `r1pro_primitives.yaml` changes |
+| Episode k | instance k + 1 | public test instance k (`2025-challenge-task-instances/metadata/test_instances.csv`), k < 10 |
+| Horizon | none | `int(2 x mean human demo length)` env steps at 30 Hz, eval.py's default |
+| Transition rules | all on | `ToggleableMachineRule`, `MixingToolRule`, `CookingSystemRule` off, as eval.py |
+| Score | `compute_reward()` | the same: 1 on BDDL success, else TaskMetric's `q_score`; graded at the end only |
+| Instruction | `Goal: <activity>` | the challenge's description (`docs/challenge/task_data.json`) |
+
+The episode's Q is `score` in each episode record and `capx.verdict.reward`; `summary.json`'s
+`success_rate` counts full successes only. A one-episode smoke test:
+
+```bash
+uv run amp eval capgym --corpus behavior-1k-challenge --task b1k_clean_a_trumpet --episodes 1 \
+    --harness amp1_basic --model opus-5.5 --reasoning high --gpus 1 --output runs/b1k-trumpet-smoke \
+    --max-cost-usd 12 --max-retries 0
+```
+
+`--max-cost-usd` stops the agent once its model cost reaches the limit (default: the profile's
+$200; it may overshoot by the call in flight) and the episode is still graded; `--max-retries 0`
+keeps an infrastructure failure from paying for the episode again.
+
+To add a task: a `behavior.tasks` entry in `src/amp/benchmarks/capgym_manifest.json` with
+`scoring: b1k_q`, `construction: derives_scene`, `instances: 2025_public_test`,
+`horizon: 2x_human_mean` and the challenge scene, then its name in `BEHAVIOR_CHALLENGE_TRIALS`
+(`src/amp/benchmarks/capgym.py`).
