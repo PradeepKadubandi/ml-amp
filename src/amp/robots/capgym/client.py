@@ -27,6 +27,7 @@ from amp.link.obs import env_error_logged, pack_observation
 from amp.link.pointcloud import CameraModel
 from amp.robots import jobs
 from amp.robots.capgym import affinity, boundary, object_poses, sandbox
+from amp.robots.capgym import video as rollout_video
 from amp.robots.capgym.adapter import (
     SUCCESS_CHECKS,
     TASK_SETS,
@@ -123,6 +124,7 @@ def run_episode(
     depth_stride: int = DEPTH_STRIDE,
     jpeg_quality: int = 85,
     log: Callable[..., None] = _log,
+    on_frame: Callable[[Frame], None] | None = None,
 ) -> dict:
     """Drive one episode of the loaded, reset task over the link; {success, score, steps, reason,
     truncated, env_errors if the env raised, cells, verdict_from and verdict_requested if graded}. max_steps None:
@@ -173,6 +175,8 @@ def run_episode(
         for step in range(max_steps) if max_steps is not None else itertools.count():
             t0 = time.perf_counter()
             frame = adapter.observe()
+            if on_frame is not None:
+                on_frame(frame)
             t1 = time.perf_counter()
             header, blobs, encodings = pack_frame(
                 frame, episode=episode, step=step, control_dt=dt,
@@ -517,6 +521,7 @@ class CapgymWorker:
             self.log(f"{task} episode {k} has a record; treating job {job.get('job_id')} as a redo")
         moved = R.set_aside(task_dir, k)
         t0 = time.monotonic()
+        video = None
         try:
             if hasattr(self.adapter, "attempt"):
                 self.adapter.attempt = official_attempt(job) or 1
@@ -526,17 +531,24 @@ class CapgymWorker:
             horizon = self.horizon(allowed)
             if horizon is not None:
                 self.write_horizon(task_dir, horizon)
+            if rollout_video.enabled():
+                video = rollout_video.EpisodeVideo(task_dir, k, dt, log=self.log)
             res = run_episode(self.link, self.adapter, task=task, instruction=spec["instruction"],
                               episode=k, max_steps=allowed,
                               cameras=self.cameras, job_id=job.get("job_id"),
                               depth_stride=self.depth_stride,
-                              jpeg_quality=self.jpeg_quality, log=self.log)
+                              jpeg_quality=self.jpeg_quality, log=self.log,
+                              on_frame=None if video is None else video.add)
         except BaseException:
+            if video is not None:
+                video.close()
             R.discard_attempt(task_dir, k, moved)
             if (getattr(self.adapter, "loaded_config", None) is None
                     and getattr(self.adapter, "task", task) != task):
                 self.loaded = None
             raise
+        if video is not None:
+            video.close()
         self.write_state(task_dir, k)
         prov = self.episode_provenance()
         if res.get("env_errors"):

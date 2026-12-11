@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import csv
 import json
 import os
 import random
+import re
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -29,8 +31,7 @@ from amp.robots.capgym.official import _git_head, capx_root
 
 EMBODIMENTS = EB.EMBODIMENTS
 DATA_ENV = "OMNIGIBSON_DATA_PATH"
-DATA_PARTS = ("omnigibson-robot-assets", "behavior-1k-assets", "2025-challenge-task-instances",
-              "omnigibson.key")
+DATA_PARTS = ("omnigibson-robot-assets", "behavior-1k-assets", "omnigibson.key")
 LIMIT_TOL = 1e-3
 OPENCV_FROM_USD = np.diag([1.0, -1.0, -1.0, 1.0])
 PER_STEP = ("env.step(robot.q_to_action(holonomic_base_command_in_world_frame(robot, q28))), "
@@ -39,6 +40,12 @@ PER_STEP_MIRRORS = "capx/envs/simulators/r1pro_b1k.py:742-779 (_move_to_joint_po
 
 
 
+# OmniGibson 3.9 (the 2026 challenge, b1k2026.py): q_to_action takes the base in the root frame
+# itself, and the score is read from the metrics without a physics step.
+PER_STEP_39 = ("env.step(robot.q_to_action(q28)), q28 = robot.get_joint_positions() with the "
+               "action's targets in")
+SCORE_STEPS_39 = ("get_observation(); compute_reward() (1 on task.success[0], else "
+                  "TaskMetric.aggregate q_score.final; no physics step)")
 SCORE_STEPS = ("get_observation(); compute_reward() (BDDL: one zero-action env.step inside); "
                "task_completed() (BDDL: one more)")
 
@@ -113,17 +120,85 @@ def skip_curobo(cls: type) -> None:
     mod.StarterSemanticActionPrimitives = WithoutCuRobo
 
 
+SCENE_LINE = re.compile(r"^(  scene_model:[ \t]*)(\S+)[ \t]*$", re.M)
+
+# The rules OmniGibson's learning/eval.py turns off before building the challenge env
+# (gello og_teleop_cfg.DISABLED_TRANSITION_RULES at the pinned b1k commit).
+CHALLENGE_DISABLED_RULES = ("ToggleableMachineRule", "MixingToolRule", "CookingSystemRule")
+
+
+def scene_config(base: str, scene_model: str, out_dir: str) -> str:
+    """A copy of the controller config `base` with only its scene_model line set to scene_model;
+    returns the copy's absolute path (CaP-X joins it onto example_config_path, which keeps it)."""
+    text = Path(base).read_text(encoding="utf-8")
+    found = SCENE_LINE.findall(text)
+    if len(found) != 1:
+        raise ValueError(f"{base}: expected one scene.scene_model line, found {len(found)}")
+    out = Path(out_dir) / f"amp_{scene_model}_{Path(base).name}"
+    out.write_text(SCENE_LINE.sub(lambda m: m.group(1) + scene_model, text), encoding="utf-8")
+    return str(out.resolve())
+
+
+def _challenge_setup(task: capgym.BehaviorTask) -> tuple[dict, dict]:
+    """(kwargs, construction record) of a challenge task: the base controller config with the
+    challenge's scene, and eval.py's transition rules disabled."""
+    import tempfile
+
+    import omnigibson as og
+    from omnigibson import transition_rules as rules
+
+    for name in CHALLENGE_DISABLED_RULES:
+        getattr(rules, name).ENABLED = False
+    base = os.path.join(og.example_config_path, task.controller_cfg)
+    derived = scene_config(base, task.scene_model, tempfile.mkdtemp(prefix="amp-b1k-cfg-"))
+    kwargs = dict(task.low_level_kwargs, controller_cfg=derived)
+    return kwargs, {"construction": task.construction, "controller_cfg": task.controller_cfg,
+                    "scene_model": task.scene_model,
+                    "disabled_transition_rules": list(CHALLENGE_DISABLED_RULES)}
+
+
+def check_omnigibson(task: capgym.BehaviorTask) -> None:
+    """A task runs on the OmniGibson its protocol was defined on: the 2025 challenge and CaP-X's
+    configs on 3.7, the 2026 challenge on 3.9 (a separate venv and dataset)."""
+    import omnigibson
+
+    want = task.omnigibson or "3.7"
+    have = ".".join(str(getattr(omnigibson, "__version__", "")).split(".")[:2])
+    if have != want:
+        raise ValueError(f"{task.name} runs on OmniGibson {want}, this interpreter has "
+                         f"{getattr(omnigibson, '__version__', None)!r} (point "
+                         "AMP_CAPX_BEHAVIOR_PYTHON and AMP_CAPX_BEHAVIOR_DATA at the matching "
+                         "venv and dataset)")
+
+
 def build_env(task: capgym.BehaviorTask) -> Any:
     """The class with exactly the YAML's kwargs, as CaP-X's config loader or get_env builds it;
-    its primitives are built without cuRobo."""
+    its primitives are built without cuRobo. A challenge task's config is CaP-X's base controller
+    config with the challenge's scene (_challenge_setup)."""
     data = os.environ.get(DATA_ENV)
-
-    if not data or not all(os.path.exists(os.path.join(data, p)) for p in DATA_PARTS):
-        raise ValueError(f"{DATA_ENV}={data!r} is no staged BEHAVIOR dataset (needs "
-                         f"{', '.join(DATA_PARTS)})")
+    parts = DATA_PARTS + (instances_dir(task),)
+    if not data or not all(os.path.exists(os.path.join(data, p)) for p in parts):
+        raise ValueError(f"{DATA_ENV}={data!r} is no staged BEHAVIOR dataset for {task.name} "
+                         f"(needs {', '.join(parts)})")
+    check_omnigibson(task)
     cls = env_class(task.env_class)
     skip_curobo(cls)
-    return cls(**task.low_level_kwargs)
+    if not task.challenge:
+        return cls(**task.low_level_kwargs)
+    if task.instances == capgym.CHALLENGE_2026_INSTANCES:
+        env = cls(**task.low_level_kwargs)
+        env.amp_construction = {"construction": task.construction,
+                                "controller_cfg": task.controller_cfg,
+                                "scene_model": env.amp_eval_scene,
+                                "rooms": "TASK_NAMES_TO_ROOMS",
+                                "head_horizontal_aperture": env.amp_head_aperture,
+                                "obs_modalities": list(env.controller_cfg["robots"][0]["obs_modalities"]),
+                                "disabled_transition_rules": list(CHALLENGE_DISABLED_RULES)}
+        return env
+    kwargs, record = _challenge_setup(task)
+    env = cls(**kwargs)
+    env.amp_construction = record
+    return env
 
 
 def robot_urdf() -> Path:
@@ -268,6 +343,16 @@ BASE_STALL_STEPS = 10
 
 BASE_QUIET_STEPS, BASE_QUIET_M, BASE_QUIET_RAD = 2, 0.0001, 0.00017
 INSTANCES_DIR = "2025-challenge-task-instances"
+INSTANCES_DIRS = {capgym.CHALLENGE_INSTANCES: INSTANCES_DIR,
+                  capgym.CHALLENGE_2026_INSTANCES: "2026-challenge-task-instances"}
+# BEHAVIOR-1K v3.9.4 omnigibson/eval/utils/eval_utils.py: TEST_INSTANCE_IDS = range(301, 341), the
+# first NUM_PUBLIC_TEST_INSTANCES = 20 of them public.
+TEST_2026_FIRST_ID = 301
+
+
+def instances_dir(task: capgym.BehaviorTask) -> str:
+    """The staged instance set the task loads from: its challenge's, else CaP-X's (2025)."""
+    return INSTANCES_DIRS.get(task.instances, INSTANCES_DIR)
 CONTACTS_EVENT = "node.b1k.contacts_unavailable"
 
 
@@ -281,13 +366,41 @@ def instance_file(task: capgym.BehaviorTask, trial: int) -> Path:
     if not data:
         raise ValueError(f"{DATA_ENV} is not set: no staged BEHAVIOR dataset")
     scene, act = task.scene_model, task.activity_name
-    return (Path(data) / INSTANCES_DIR / "scenes" / scene / "json" / f"{scene}_task_{act}_instances"
+    split = ("scene_test", "public") if task.instances == capgym.CHALLENGE_2026_INSTANCES \
+        else ("scenes",)
+    return (Path(data, instances_dir(task), *split) / scene / "json"
+            / f"{scene}_task_{act}_instances"
             / f"{scene}_task_{act}_0_{trial}_template-tro_state.json")
 
 
 def read_instance(task: capgym.BehaviorTask, trial: int) -> dict:
     with open(instance_file(task, trial)) as f:
         return json.load(f)
+
+
+TEST_INSTANCES_CSV = ("metadata", "test_instances.csv")
+
+
+def public_test_instances(task: capgym.BehaviorTask) -> list[int]:
+    """The challenge's public test instance ids of the task's activity, in order, as
+    learning/eval.py reads them from test_instances.csv (columns: index, task name, ids)."""
+    if task.instances == capgym.CHALLENGE_2026_INSTANCES:
+        return list(range(TEST_2026_FIRST_ID,
+                          TEST_2026_FIRST_ID + capgym.CHALLENGE_2026_PUBLIC_INSTANCES))
+    data = os.environ.get(DATA_ENV)
+    if not data:
+        raise ValueError(f"{DATA_ENV} is not set: no staged BEHAVIOR dataset")
+    path = Path(data, INSTANCES_DIR, *TEST_INSTANCES_CSV)
+    with open(path, newline="") as f:
+        rows = list(csv.reader(f))[1:]
+    hits = [r for r in rows if len(r) >= 3 and r[1].strip() == task.activity_name]
+    if len(hits) != 1:
+        raise ValueError(f"{path}: {len(hits)} rows for {task.activity_name}, expected one")
+    ids = [int(x) for x in hits[0][2].strip().split(",") if x.strip()]
+    if len(ids) < task.trials:
+        raise ValueError(f"{path}: {task.activity_name} has {len(ids)} public test instances, "
+                         f"the manifest runs {task.trials}")
+    return ids
 
 
 def fingerprint_of(task: capgym.BehaviorTask, trial: int, instance: dict) -> str:
@@ -323,12 +436,14 @@ class BehaviorAdapter:
                  describe: Callable[[], tuple] = describe_env,
                  to_action: Callable[[Any, np.ndarray], Any] = og_action,
                  instance: Callable[[Any, int], dict] = read_instance,
+                 test_instances: Callable[[Any], list[int]] = public_test_instances,
                  log: Callable[[str], None] = _log,
                  fault: Callable[[dict], Any] = faults.report):
         self.spec = EB.capx_b1k_r1pro()
         self._tasks = dict(capgym.behavior_tasks() if tasks is None else tasks)
         self._build, self._describe, self._to_action = build, describe, to_action
         self._instance, self.log, self._fault = instance, log, fault
+        self._test_instances = test_instances
 
 
         self.disabled: str | None = None
@@ -441,6 +556,14 @@ class BehaviorAdapter:
         if env.task_name != t.activity_name:
             raise ValueError(f"{task}: the env runs {env.task_name!r}, the manifest "
                              f"{t.activity_name!r}")
+        if t.challenge:
+            scene = env.env.task.scene_name
+            if scene != t.scene_model:
+                raise ValueError(f"{task}: the env loaded scene {scene!r}, the challenge's is "
+                                 f"{t.scene_model!r}")
+            length = float(env.human_stats["length"])
+            if not np.isfinite(length) or length <= 0:
+                raise ValueError(f"{task}: no mean human demo length for the challenge horizon")
         freq = float(env.controller_cfg["env"]["action_frequency"])
         if abs(1.0 / freq - EB.CONTROL_DT) > 1e-12:
             raise ValueError(f"{task}: action_frequency {freq}, the embodiment's control_dt "
@@ -486,13 +609,20 @@ class BehaviorAdapter:
         self._base.reset()
         self._shots.reset()
 
-        self.env.reset(options={"trial": trial}, seed=trial)
+        # CaP-X loads instance `trial`; a challenge task loads the public test instance of
+        # episode k instead, as learning/eval.py does.
+        instance = self._test_instances(t)[episode] if t.challenge else trial
+        self.env.reset(options={"trial": instance}, seed=instance)
         self._obs = self.env.get_observation()
-        state = self._instance(t, trial)
-        self._fingerprint = fingerprint_of(t, trial, state)
-        self.unit = {"trial": trial, "seed": trial, "source": t.source,
+        state = self._instance(t, instance)
+        self._fingerprint = fingerprint_of(t, instance, state)
+        self.unit = {"trial": trial, "seed": instance, "source": t.source,
                      "instruction_source": t.instruction_source,
                      "process_trial_index": self._process_trial_index}
+        if t.challenge:
+            self.unit.update(instance_id=instance, instances=t.instances,
+                             max_steps=self.horizon(), horizon_rule=t.horizon,
+                             scoring=t.scoring)
 
 
         held = self._held_arms()
@@ -540,9 +670,13 @@ class BehaviorAdapter:
         except Exception as e:  # noqa: BLE001
             self.log(f"ERROR the contact fault was not reported to the slot runner: {e!r}")
 
-    def horizon(self) -> None:
-
-        return None
+    def horizon(self) -> int | None:
+        """None (CaP-X's BEHAVIOR runs are unbounded), or for a challenge task its evaluator's
+        default: int(2 x, in 2026 1.5 x, the mean human demo length) env steps, at 30 Hz."""
+        t = self._tasks.get(self.task) if self.task else None
+        if t is None or not t.challenge or self.env is None:
+            return None
+        return int(float(self.env.human_stats["length"]) * t.horizon_factor)
 
     def idle(self) -> None:
         """The server has nothing to dispense: no base move is in flight, so none is chased."""
@@ -733,6 +867,11 @@ class BehaviorAdapter:
 
     def success(self) -> tuple[bool, float]:
         self.env.get_observation()
+        # CaP-X's metrics need at least one step (AgentMetric builds its state on the first
+        # step_callback, TaskMetric divides by the step count): an episode that ends before any
+        # step (the model stopped at once) takes one hold step, counted in sim_steps.
+        if self._steps == 0:
+            self.apply(self.hold_action())
         reward = float(_np(self.env.compute_reward()))
         ok = bool(self.env.task_completed())
         self.verdict = {"reward": reward, "task_completed": ok,
@@ -745,8 +884,8 @@ class BehaviorAdapter:
         if t is None or self.env is None:
             return "no BEHAVIOR task is loaded"
         if self.task not in capgym.BEHAVIOR_PAPER_TRIALS:
-            return (f"{self.task} is not one of the CaP-X paper's BEHAVIOR tasks, whose grading "
-                    "steps no physics")
+            return (f"{self.task} is graded by BDDL, which steps physics (task_completed() runs a "
+                    "zero-action env.step), so it is graded only at the episode's end")
         return None
 
     def sim_steps(self) -> int:
@@ -765,6 +904,7 @@ class BehaviorAdapter:
             pass
         og_mod = sys.modules.get("omnigibson")
         og_dir = Path(og_mod.__file__).resolve().parents[2] if og_mod and og_mod.__file__ else None
+        og39 = str(getattr(og_mod, "__version__", "")).startswith("3.9")
         out = {"capx_commit": _git_head(root), "b1k_commit": _git_head(og_dir),
                "omnigibson_version": getattr(og_mod, "__version__", None),
                "data_path": os.environ.get(DATA_ENV),
@@ -772,8 +912,9 @@ class BehaviorAdapter:
                "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
                "embodiment": self.spec.name, "embodiment_format": self.spec.format,
                "description_sha256": EB.DESCRIPTION_SHA256, "curobo": "skipped",
-               "per_step": PER_STEP,
-               "per_step_mirrors": PER_STEP_MIRRORS, "score_steps": SCORE_STEPS,
+               "per_step": PER_STEP_39 if og39 else PER_STEP,
+               "per_step_mirrors": PER_STEP_MIRRORS,
+               "score_steps": SCORE_STEPS_39 if og39 else SCORE_STEPS,
                "horizon": None,
 
                "execution": {"torchdynamo_disabled": os.environ.get("TORCHDYNAMO_DISABLE") == "1",
@@ -783,6 +924,9 @@ class BehaviorAdapter:
             out["manifest_b1k_commit"] = capgym.load().b1k_commit
         except capgym.CorpusError:
             pass
+        construction = getattr(self.env, "amp_construction", None)
+        if construction:
+            out["construction"] = dict(construction)
         return out
 
     def close(self) -> None:

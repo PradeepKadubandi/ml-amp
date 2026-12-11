@@ -2,7 +2,7 @@
 # For licensing see accompanying LICENSE file.
 # Copyright (C) 2026 Apple Inc. All Rights Reserved.
 #
-"""The four tools: their schemas, and the pure helpers that turn kernel output and image files
+"""The agent's tools: their schemas, and the pure helpers that turn kernel output and image files
 into tool_result content."""
 
 from __future__ import annotations
@@ -75,6 +75,24 @@ _OTHER_TOOLS = [
         },
     },
     {
+        "name": "report_environment_fault",
+        "description": (
+            "Stop now because the evaluation setup is broken, not because the task is hard: a "
+            "camera's RGB is blank (all black or one colour), depth is all invalid, the robot's "
+            "state is not finite, or the SDK cannot reach the robot. It ends the episode "
+            "unscored and stops the evaluation run; no report is needed afterwards. Never use it "
+            "because the task is difficult or going badly."),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "reason": {"type": "string", "description": "What is broken, in one sentence."},
+                "evidence": {"type": "string", "description": (
+                    "What you checked and saw, with numbers (e.g. per-camera RGB min/max).")},
+            },
+            "required": ["reason", "evidence"],
+        },
+    },
+    {
         "name": "submit_report",
         "description": (
             "Your required last action once the episode is over: your account of the episode. "
@@ -119,7 +137,7 @@ _OTHER_TOOLS = [
 
 
 def tools_for(preloaded: tuple[str, ...] = PRELOADED, judged_by_self: bool = False) -> list[dict]:
-    """The four tools, the python one describing `preloaded`, in surface.SELF_JUDGED's texts if judged_by_self."""
+    """The tools, the python one describing `preloaded`, in surface.SELF_JUDGED's texts if judged_by_self."""
     texts = {**PRELOADED_TEXT, "rh": SELF_JUDGED["rh"]} if judged_by_self else PRELOADED_TEXT
     tools = [python_tool(tuple(preloaded), texts), *copy.deepcopy(_OTHER_TOOLS)]
     if judged_by_self:

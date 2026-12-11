@@ -178,7 +178,7 @@ def compile_env(sb: Path, environ=None) -> dict[str, str]:
     env = os.environ if environ is None else environ
     tc = env.get(TOOLCHAIN_ENV)
     cache = env.get(COMPILE_CACHE_ENV) or str(sb / "torchinductor")
-    return {**toolchain_vars(tc),
+    return {**toolchain_vars(tc, env),
 
             "TORCHINDUCTOR_CACHE_DIR": cache, "TORCHINDUCTOR_FX_GRAPH_CACHE": "1",
             "TORCHINDUCTOR_COMPILE_THREADS": str(compile_threads())}
@@ -473,9 +473,17 @@ def install() -> None:
         redirect_textures(textures)
 
 
-def toolchain_vars(tc: str | None) -> dict[str, str]:
-    """CXX and CC from the toolchain directory; empty when AMP_B1K_TOOLCHAIN is unset."""
+def toolchain_vars(tc: str | None, environ=None) -> dict[str, str]:
+    """CXX and CC from the toolchain directory, and its libstdc++ preloaded: the kernels its
+    g++ builds need GLIBCXX symbols newer than an older distro's libstdc++ (Ubuntu 22.04 has
+    3.4.30, OmniGibson 3.9's import-time kernels need 3.4.32), and the process's libstdc++ is
+    the one loaded first. Empty when AMP_B1K_TOOLCHAIN is unset."""
     if not tc:
         return {}
-    return {"CXX": str(Path(tc) / "bin" / f"{TOOLCHAIN_TRIPLE}-g++"),
-            "CC": str(Path(tc) / "bin" / f"{TOOLCHAIN_TRIPLE}-gcc")}
+    env = os.environ if environ is None else environ
+    out = {"CXX": str(Path(tc) / "bin" / f"{TOOLCHAIN_TRIPLE}-g++"),
+           "CC": str(Path(tc) / "bin" / f"{TOOLCHAIN_TRIPLE}-gcc")}
+    runtime = Path(tc) / "lib" / "libstdc++.so.6"
+    if runtime.is_file():
+        out["LD_PRELOAD"] = " ".join(filter(None, (str(runtime), env.get("LD_PRELOAD"))))
+    return out

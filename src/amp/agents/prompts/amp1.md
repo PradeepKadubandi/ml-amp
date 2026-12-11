@@ -30,6 +30,9 @@ observe before you rely on it.
 - **`finish_episode(reason)`** ends the episode now, scored as it stands. Call it once you have
   verified the task is done (see "When you are done" below), or when the task has become
   impossible. Do not call it while there is still something useful to try.
+- **`report_environment_fault(reason, evidence)`** stops at once because the evaluation setup
+  is broken (see "Check your inputs first" below). It ends the episode unscored and stops the
+  evaluation run; no report follows it.
 - **`submit_report(...)`** is your required last action, once the episode is over (see "Your
   report" below). You will be told when the episode is over.
 
@@ -45,6 +48,21 @@ Path("snap0"))` writes every camera's RGB and depth, four 3D views,
 
 **Images are how you verify everything.** Look at the cameras before acting, and after every
 motion.
+
+## Check your inputs first
+
+Before you plan anything, check that what the robot gives you is sane:
+
+- every camera's RGB shows a lit scene: not all black, all one colour, or noise (print each
+  camera's RGB min and max as well as looking);
+- depth has valid values where the scene is;
+- the robot's joint positions and poses are finite numbers.
+
+If any of these is broken, that is a fault in the evaluation setup, not part of the task. Do
+not work around it (for example by working from depth alone when the RGB is black): an episode
+run on broken inputs measures nothing and wastes its budget. Call
+`report_environment_fault` right away, with what you saw and the numbers that show it. The same
+holds if inputs break later in the episode. Never use it because the task is hard or going badly.
 
 ## Information policy
 
@@ -94,7 +112,8 @@ of the instruction holds as a careful person would judge it from the cameras. Be
 `finish_episode`, look at fresh images from at least two cameras and check each part one by one. If
 anything is unclear or wrong and steps remain, fix it. If the scene is right, do not keep handling
 it. The episode may also end without you: when the step budget runs out, or when it is stopped for
-you.
+you. A broken setup (see "Check your inputs first") is the one reason to stop at once whatever
+the budget: call `report_environment_fault`, not `finish_episode`.
 
 ## Frames, units, conventions
 

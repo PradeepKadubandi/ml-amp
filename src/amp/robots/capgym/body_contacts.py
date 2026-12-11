@@ -32,18 +32,31 @@ class BodyContacts:
                               for o in objects() if o is not robot), key=lambda t: -len(t[0]))
         self.baseline: set[tuple[str, str]] = set()
 
+    def _pairs(self) -> list[tuple[str, str]]:
+        """(link name, the other body's prim path) for each contact the robot's links report.
+        OmniGibson 3.7 reads each link's contact_list(); 3.9 removed it for the scene's contact
+        matrix (RigidContactAPI.get_contact_pairs over the latest physics step)."""
+        first = next(iter(self.links.values()))
+        if hasattr(first, "contact_list"):
+            return [(name, other) for name, link in self.links.items()
+                    for c in link.contact_list() for other in (c.body0, c.body1)]
+        from omnigibson.utils.usd_utils import RigidContactAPI
+
+        by_path = {link.prim_path: name for name, link in self.links.items()}
+        scene_idx = getattr(getattr(self.robot, "scene", None), "idx", 0)
+        return [(by_path[a], b) for a, b in RigidContactAPI.get_contact_pairs(
+            scene_idx, set(self.links.values()), None, True) if a in by_path]
+
     def _touching(self) -> list[tuple[str, str, str, str | None]]:
         """(link, the other body's prim path, its owner's name, its owner's category), own bodies
         out."""
         out = []
-        for name, link in self.links.items():
-            for c in link.contact_list():
-                for other in (c.body0, c.body1):
-                    if _under(other, self.robot.prim_path):
-                        continue
-                    _, owner, cat = next((o for o in self.owners if _under(other, o[0])),
-                                         (None, other, None))
-                    out.append((name, other, owner, cat))
+        for name, other in self._pairs():
+            if _under(other, self.robot.prim_path):
+                continue
+            _, owner, cat = next((o for o in self.owners if _under(other, o[0])),
+                                 (None, other, None))
+            out.append((name, other, owner, cat))
         return out
 
     def rest(self) -> None:

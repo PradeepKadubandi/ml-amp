@@ -26,6 +26,7 @@ from amp.contracts.eval import (
     CAPX_MAX_TRIAL_ATTEMPTS,
     CAPX_TRIAL_TIMEOUT_S,
     DELIVERED_STATUSES,
+    ENVIRONMENT_FAULT,
     EPISODE_FILE,
     OFFICIAL_KEY_ENV,
     TOKEN_KEYS,
@@ -210,6 +211,7 @@ class _Episode:
         self.agent_rc: int | None = None
         self.kill_reason: str | None = None
         self.end_reason: str | None = None
+        self.environment_fault: str | None = None
         self.context_overflow = False
         self.llm_transient: tuple[str, str] | None = None
         self.llm_wait_s = 0.0
@@ -316,7 +318,7 @@ class _Episode:
                 "void": self.void}
         if self.official:
             base["official"] = self.official_info()
-        if self.void or self.llm_ended():
+        if self.void or self.llm_ended() or status == ENVIRONMENT_FAULT:
             base.update(success=None, score=None)
         return EpisodeResult(**{**base, **kw})
 
@@ -782,6 +784,11 @@ class _Episode:
             d = ends[-1].data
             self.end_reason = d.get("end_reason")
             self.totals = d.get("totals") if isinstance(d.get("totals"), dict) else {}
+        faults = [e for e in tr.by_kind("agent.environment_fault")
+                  if e.trusted and e.src == "agent"]
+        if faults:
+            f = faults[-1].data
+            self.environment_fault = f"{f.get('source', 'agent')}: {f.get('reason') or 'no reason'}"
         fatal = [e for e in tr.by_kind("agent.llm.error")
                  if e.trusted and e.src == "agent" and e.data.get("fatal")]
         self.context_overflow = bool(fatal) and fatal[-1].data.get("context_overflow") is True
@@ -894,6 +901,10 @@ class _Episode:
             cause = self.abort_cause()
             self.failures.append(f"aborted ({out}{'' if cause == out else f'; cause {cause}'})")
             return out
+        if self.end_reason == ENVIRONMENT_FAULT:
+            self.failures.append("environment fault, unscored; the run stops: "
+                                 f"{(self.environment_fault or 'no reason')[:1000]}")
+            return ENVIRONMENT_FAULT
         limit_ended = self.official and row.get("end") == OFFICIAL_END
         fails = list(self.failures)
         if self.void:

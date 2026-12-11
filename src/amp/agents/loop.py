@@ -21,6 +21,7 @@ import traceback
 import uuid
 from pathlib import Path
 
+from amp.agents import preflight
 from amp.agents import tools as T
 from amp.agents.context import ContextWindow
 from amp.agents.episode import EpisodeOver, GatewayError
@@ -35,6 +36,7 @@ from amp.agents.official import (
 from amp.agents.recording import RequestLog, blobbed
 from amp.agents.surface import AGENT_SURFACE_VERSION, episode_over_text
 from amp.contracts.embodiment import DROID
+from amp.contracts.eval import ENVIRONMENT_FAULT
 from amp.contracts.trace import NullTracer
 from amp.fs.safe_files import is_safe_file, rel_parts
 
@@ -132,6 +134,7 @@ class Agent:
         self.max_steps: int | None = None
         self.report: dict | None = None
         self.end_reason: str | None = None
+        self.environment_fault: str | None = None
         self.restarts = 0
         self.keepalives = 0
         self.run_span = _span()
@@ -501,6 +504,36 @@ class Agent:
                "error": err, "reason": inp.get("reason")}
         return [{"type": "text", "text": msg}], False, rec
 
+    def end_for_fault(self, source: str, reason: str, **data) -> None:
+        """Record an environment fault and end the episode; the run ends unscored after it."""
+        self.environment_fault = reason
+        self.ev("agent.environment_fault", {"source": source, "reason": reason, **data},
+                lvl="error")
+        try:
+            self.ep.finish()
+        except Exception as e:  # noqa: BLE001
+            log.warning("finish on an environment fault failed: %s", e)
+
+    def tool_environment_fault(self, inp: dict):
+        reason = str(inp.get("reason") or "").strip()[:2000]
+        evidence = str(inp.get("evidence") or "").strip()[:4000]
+        if not reason:
+            msg = "reason is required: say what is broken."
+            return [{"type": "text", "text": msg}], True, {"error": msg}
+        self.end_for_fault("agent", reason, evidence=evidence, turn=self.turn)
+        msg = ("Environment fault recorded. The episode is ended unscored and the evaluation run "
+               "stops; no report is needed.")
+        return [{"type": "text", "text": msg}], False, {"error": None, "reason": reason}
+
+    def preflight(self, obs: dict) -> str | None:
+        """The fault's reason when a robot camera is blank before anything ran, else None."""
+        if not preflight.enabled():
+            return None
+        cams = self.storyboard_cameras(obs)
+        res = preflight.check_cameras(cams, self.ep.frame)
+        self.ev("agent.preflight", {"cameras": cams, **res})
+        return preflight.fault_text(res)
+
     def tool_report(self, inp: dict):
         if self.phase == "work":
             msg = ("The episode is still running. Keep working, or call finish_episode to end "
@@ -529,14 +562,16 @@ class Agent:
         if self.report is not None:
             msg = "The report was already submitted."
             return [{"type": "text", "text": msg}], True, {"error": msg}
-        if self.phase == "report" and name in ("python", "finish_episode"):
+        if self.phase == "report" and name in ("python", "finish_episode",
+                                               "report_environment_fault"):
             msg = "The episode is over: only view_image and submit_report are available now."
             return [{"type": "text", "text": msg}], True, {"error": msg}
         if not inp and tu.get("_cut"):
             msg = "Your tool call was cut off at the output limit; send it again, shorter."
             return [{"type": "text", "text": msg}], True, {"error": msg}
         fn = {"python": self.tool_python, "view_image": self.tool_view_image,
-              "finish_episode": self.tool_finish, "submit_report": self.tool_report}.get(name)
+              "finish_episode": self.tool_finish, "submit_report": self.tool_report,
+              "report_environment_fault": self.tool_environment_fault}.get(name)
         if fn is None:
             msg = f"unknown tool {name!r}"
             return [{"type": "text", "text": msg}], True, {"error": msg}
@@ -744,7 +779,7 @@ class Agent:
                 "obs": {"step": o.get("step"), "steps_left": o.get("steps_left"),
                         "mode": "episode_over" if self.phase == "report" else o.get("mode")},
                 "content": sent})
-            if self.report is not None or self.attempt_over:
+            if self.report is not None or self.attempt_over or self.environment_fault is not None:
                 break
             results.append({"type": "tool_result", "tool_use_id": tu.get("id"),
                             "content": blocks, "is_error": is_error})
@@ -788,6 +823,13 @@ class Agent:
         self.first_user = self.first_user_content(obs, instruction)
         self.begin(instruction)
         self.storyboard(obs)
+        fault = self.preflight(obs)
+        if fault is not None:
+            # Before any model call: a blank camera would have the agent work blind and spend
+            # its whole budget on an episode that measures nothing.
+            self.end_for_fault("preflight", fault)
+            self.end_reason = ENVIRONMENT_FAULT
+            return 1
         self.messages.append({"role": "user", "content": copy.deepcopy(self.first_user)})
         nudges = 0
         report_turns = 0
@@ -844,6 +886,9 @@ class Agent:
             self.ev("agent.turn.end", {"turn": self.turn, "stop_reason": turn.stop_reason,
                                        "tool_calls": len(results), "phase": self.phase})
             self.turn_span = None
+            if self.environment_fault is not None:
+                self.end_reason = ENVIRONMENT_FAULT
+                return 1
             if self.report is not None:
                 self.end_reason = "report"
                 return 0

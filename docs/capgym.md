@@ -9,6 +9,11 @@ The paper evaluates AMP1 on three suites of CaP-Gym, the benchmark of
 | `robosuite` | `cube_lifting`, `cube_stack`, `cube_restack`, `nut_assembly`, `spill_wipe`, `two_arm_lift`, `two_arm_handover` | 100 | robosuite 1.5.1, MuJoCo |
 | `behavior-1k` | `r1pro_pick_up_radio`, `r1pro_pick_up_trash` (Pick up Soda Can) | 25 | BEHAVIOR-1K: OmniGibson 3.7.2 on Isaac Sim 4.5 |
 
+A fourth corpus, `behavior-1k-challenge`, runs CaP-X's generic `b1k_<activity>` configs under the
+BEHAVIOR Challenge 2025 protocol instead of CaP-X's lift check, and a fifth,
+`behavior-1k-challenge-2026`, runs the 2026 challenge's tasks on BEHAVIOR-1K v3.9.4. Neither is part
+of the paper; see [BEHAVIOR Challenge tasks](#behavior-challenge-tasks) below.
+
 CaP-X's extras conflict, so each simulator family runs CaP-X's own code in its own venv:
 
 | Family | Interpreter variable | Python |
@@ -249,3 +254,99 @@ under a directory the kernel sandbox binds.
 The paper's success rate for a corpus is `summary.json`'s `total.success_rate` for the
 configuration: successes over scored episodes (3,000 for LIBERO-PRO, 700 for robosuite, 50 for
 BEHAVIOR-1K). The launcher prints the same count at the end.
+
+## BEHAVIOR Challenge tasks
+
+`--corpus behavior-1k-challenge` runs CaP-X's `env_configs/r1pro/b1k_<activity>.yaml` tasks the way
+OmniGibson's challenge evaluator (`learning/eval.py` at the pinned b1k commit) does, so its scores
+compare with the challenge's (Q, partial credit per goal predicate). It needs the BEHAVIOR install
+of section 1 and no other data. Tasks so far: the five 2025-challenge tasks `b1k_clean_a_trumpet`,
+`b1k_cook_cabbage`, `b1k_clean_a_patio`, `b1k_hanging_pictures` and
+`b1k_attach_a_camera_to_a_tripod`.
+
+| | CaP-X `b1k_<activity>.yaml` as shipped | `behavior-1k-challenge` |
+|---|---|---|
+| Scene | `r1pro_primitives.yaml`'s `house_double_floor_lower` | the activity's challenge scene (`joylo/sampled_task/available_tasks.yaml`); only the `scene_model` line of `r1pro_primitives.yaml` changes |
+| Episode k | instance k + 1 | public test instance k (`2025-challenge-task-instances/metadata/test_instances.csv`), k < 10 |
+| Horizon | none | `int(2 x mean human demo length)` env steps at 30 Hz, eval.py's default |
+| Transition rules | all on | `ToggleableMachineRule`, `MixingToolRule`, `CookingSystemRule` off, as eval.py |
+| Score | `compute_reward()` | the same: 1 on BDDL success, else TaskMetric's `q_score`; graded at the end only |
+| Instruction | `Goal: <activity>` | the challenge's description (`docs/challenge/task_data.json`) |
+
+The episode's Q is `score` in each episode record and `capx.verdict.reward`; `summary.json`'s
+`success_rate` counts full successes only. A one-episode smoke test:
+
+```bash
+uv run amp eval capgym --corpus behavior-1k-challenge --task b1k_clean_a_trumpet --episodes 1 \
+    --harness amp1_basic --model opus-5.5 --reasoning high --gpus 1 --output runs/b1k-trumpet-smoke \
+    --max-cost-usd 12 --max-retries 0
+```
+
+`--max-cost-usd` stops the agent once its model cost reaches the limit (default: the profile's
+$200; it may overshoot by the call in flight) and the episode is still graded; `--max-retries 0`
+keeps an infrastructure failure from paying for the episode again.
+
+To add a task: a `behavior.tasks` entry in `src/amp/benchmarks/capgym_manifest.json` with
+`scoring: b1k_q`, `construction: derives_scene`, `instances: 2025_public_test`,
+`horizon: 2x_human_mean` and the challenge scene, then its name in `BEHAVIOR_CHALLENGE_TRIALS`
+(`src/amp/benchmarks/capgym.py`).
+
+### 2026 challenge tasks
+
+`--corpus behavior-1k-challenge-2026` runs nine 2026-challenge tasks the way OmniGibson v3.9.4's
+evaluator (`omnigibson/eval/evaluator.py`) does: `b1k26_installing_smoke_detectors`,
+`b1k26_cook_a_brisket`, `b1k26_unloading_the_car`, `b1k26_installing_a_scanner`,
+`b1k26_installing_a_fax_machine`, `b1k26_make_cabinet_doors`, `b1k26_vacuuming_floors`,
+`b1k26_scrubbing_bathroom_floor` and `b1k26_cook_brussels_sprouts`. The 2026 BDDL definitions differ
+from the 3.7 ones, so these run on their own stack: BEHAVIOR-1K v3.9.4 (OmniGibson 3.9, Isaac Sim
+5.1, Python 3.11) in a second venv, with a second dataset. A task refuses to load on the other
+OmniGibson.
+
+| | `behavior-1k-challenge` (2025) | `behavior-1k-challenge-2026` |
+|---|---|---|
+| Env class | CaP-X's `R1ProBehaviourLowLevel` | `amp.robots.capgym.b1k2026.R1ProBehaviour2026LowLevel`: CaP-X's control code, the evaluator's construction and scoring |
+| Scene | `joylo/sampled_task/available_tasks.yaml` | `2026-challenge-task-instances/metadata/available_tasks.yaml`, only the task's rooms (`TASK_NAMES_TO_ROOMS`) |
+| Episode k | public test instance k, k < 10 | public test instance 301 + k (`scene_test/public`), k < 20 |
+| Horizon | `int(2 x mean human demo length)` | `int(1.5 x mean human demo length)`, from the 2026 `task.jsonl` |
+| Robot | CaP-X's `r1pro_primitives.yaml` | the same, plus the evaluator's base link mass 250 and its head field of view (aperture 40 at focal length 17, so 23.5 at CaP-X's 10); cameras render rgb and depth only |
+| Score | 1 on success, else `q_score` | the same, from v3.9's `TaskMetric.aggregate` |
+| Instruction | `docs/challenge/task_data.json` | `behavior-1k/2026-challenge-demos` `meta/tasks.jsonl` (the smoke-detector prompt says two detectors; the task has one) |
+
+The 2026 stack, beside the 3.7 one of section 1 (about 20 GB of venv; of the 3.9.0 assets the nine
+tasks need only their six scenes, the systems, the metadata and their objects, about 9 GB):
+
+- `$C/b1k-394`: BEHAVIOR-1K at tag `v3.9.4`.
+- `$C/venv-b1k394` (Python 3.11): CaP-X's locked dependencies, then `-e bddl3 -e "OmniGibson[eval]"`
+  from `$C/b1k-394`, then the Isaac Sim 5.1.0 wheels. As OmniGibson's `setup.sh` does, remove Kit's
+  `pip_prebundle/websockets` and `omni.services.pip_archive-*/pip_prebundle/packaging`, and
+  reinstall `websockets==15.0.1` (`isaacsim-kernel` pins 12.0). Then cuRobo at OmniGibson's pin, as
+  in section 1.
+- The dataset: `omnigibson-robot-assets` 3.8.2, `behavior-1k-assets` 3.9.0,
+  `2026-challenge-task-instances` and `omnigibson.key`.
+- The C++ toolchain of section 1, step 4. Its g++ builds kernels that need its own libstdc++, which
+  AMP preloads into the simulator process (`LD_PRELOAD`) whenever `AMP_B1K_TOOLCHAIN` is set.
+
+Point the BEHAVIOR variables at the 2026 stack for these tasks:
+
+```bash
+export AMP_CAPX_BEHAVIOR_PYTHON=~/capx/venv-b1k394/bin/python
+export AMP_CAPX_BEHAVIOR_DATA=~/data/BEHAVIOR-1K/sim-data-394
+uv run amp eval capgym --corpus behavior-1k-challenge-2026 --task b1k26_make_cabinet_doors \
+    --episodes 1 --harness amp1_basic --model opus-5.5 --reasoning high --gpus 1 \
+    --output runs/b1k26-cabinet-smoke --max-cost-usd 12 --max-retries 0
+```
+
+To keep a rollout video, add `AMP_CAPGYM_VIDEO=1` to the environment. Every frame sent to the
+policy is encoded as it arrives, one `<camera>_<k>.mp4` per camera at the control rate (H.264
+through PyAV, or MPEG-4 through OpenCV where PyAV is missing). The videos are copied into the
+episode directory with the rest of its artifacts. Recording adds no render products to the
+simulator, and a failing encoder logs an error without failing the episode. This works for every
+capgym corpus.
+
+**Environment faults.** Before the first model call, the agent checks every robot camera's
+first frame. If any is blank (every pixel within 3 levels of the others), it ends the episode
+without calling the model. The agent can also call `report_environment_fault` when it finds
+broken inputs later. Either way the unit gets the unscored status `environment_fault`. It is not
+retried in that run, the run starts no further units, and a rerun with the same `--output`
+retries it. Set `AMP_AGENT_PREFLIGHT=0` to skip the camera check for a task that is meant to
+start dark.
