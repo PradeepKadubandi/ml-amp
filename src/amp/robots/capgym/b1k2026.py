@@ -57,8 +57,45 @@ def _shim_removed_helpers() -> None:
         curobo.holonomic_base_command_in_world_frame = _root_frame_base_command
 
 
+NGX_OFF_ARG = "--/ngx/enabled=false"
+
+
+def _disable_ngx_at_launch() -> None:
+    """Launch Kit with NGX (DLSS, DLAA, DLSS Ray Reconstruction, frame generation) off.
+
+    On Isaac Sim 5.1 with driver 580.196.07 on an RTX 4080 SUPER, Kit's real-time renderer
+    asks NGX for Ray Reconstruction (NGX feature 13) every frame. NGX fails with 0xbad00002
+    (platform error), whatever the anti-aliasing op or render mode. Each failed attempt keeps
+    GPU memory, so the 16 GB card is full within seconds and the LdrColor (RGB) buffer can't be
+    allocated: every camera's RGB comes back all zeros while depth still renders. With NGX off,
+    Kit uses its non-AI denoisers and renders.
+
+    OmniGibson's launcher replaces sys.argv and passes no extra Kit arguments, so the flag goes
+    in through SimulationApp's extra_args.
+    """
+    os.environ.setdefault("OMNI_KIT_ACCEPT_EULA", "YES")
+    import isaacsim
+
+    app_cls = isaacsim.SimulationApp
+    if getattr(app_cls, "_amp_ngx_off", False):
+        return
+    original_init = app_cls.__init__
+
+    def __init__(self, launch_config=None, experience=""):
+        config = dict(launch_config or {})
+        extra = list(config.get("extra_args") or [])
+        if NGX_OFF_ARG not in extra:
+            extra.append(NGX_OFF_ARG)
+        config["extra_args"] = extra
+        original_init(self, config, experience)
+
+    app_cls.__init__ = __init__
+    app_cls._amp_ngx_off = True
+
+
 _alias_moved_modules()
 _shim_removed_helpers()
+_disable_ngx_at_launch()
 
 import omnigibson as og  # noqa: E402
 import torch  # noqa: E402
