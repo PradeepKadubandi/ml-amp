@@ -290,6 +290,11 @@ class Launcher:
         for arm, s in summary["arms"].items():
             self.log(f"{arm}: {s['total']['succeeded']}/{s['total']['scored']} succeeded "
                 f"({s['total']['units']} units, {s['total']['missing']} without a record)")
+        faults = [r for r in run.results if r.status == "environment_fault"]
+        if faults:
+            self.log(f"STOPPED on an environment fault in {faults[0].task} #{faults[0].episode}; "
+                     "no further units were started. Fix the env, check the scene visually, then "
+                     "rerun with the same --output to resume")
         self.log(f"{run.ok}/{len(run.results)} delivered; records in {self.output}")
         return 0 if run.ok == len(run.results) else 1
 

@@ -342,3 +342,11 @@ through PyAV, or MPEG-4 through OpenCV where PyAV is missing). The videos are co
 episode directory with the rest of its artifacts. Recording adds no render products to the
 simulator, and a failing encoder logs an error without failing the episode. This works for every
 capgym corpus.
+
+**Environment faults.** Before the first model call, the agent checks every robot camera's
+first frame. If any is blank (every pixel within 3 levels of the others), it ends the episode
+without calling the model. The agent can also call `report_environment_fault` when it finds
+broken inputs later. Either way the unit gets the unscored status `environment_fault`. It is not
+retried in that run, the run starts no further units, and a rerun with the same `--output`
+retries it. Set `AMP_AGENT_PREFLIGHT=0` to skip the camera check for a task that is meant to
+start dark.

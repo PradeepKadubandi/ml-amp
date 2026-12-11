@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-AGENT_SURFACE_VERSION = 1
+AGENT_SURFACE_VERSION = 2
 SELF_JUDGED_PROMPTS = frozenset({"amp1"})
 SELF_JUDGED = {
     "finish_episode": ("End the episode now, scored as it stands. Use it once you have verified "
