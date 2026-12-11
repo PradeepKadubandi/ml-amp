@@ -335,3 +335,10 @@ uv run amp eval capgym --corpus behavior-1k-challenge-2026 --task b1k26_make_cab
     --episodes 1 --harness amp1_basic --model opus-5.5 --reasoning high --gpus 1 \
     --output runs/b1k26-cabinet-smoke --max-cost-usd 12 --max-retries 0
 ```
+
+To keep a rollout video, add `AMP_CAPGYM_VIDEO=1` to the environment. Every frame sent to the
+policy is encoded as it arrives, one `<camera>_<k>.mp4` per camera at the control rate (H.264
+through PyAV, or MPEG-4 through OpenCV where PyAV is missing). The videos are copied into the
+episode directory with the rest of its artifacts. Recording adds no render products to the
+simulator, and a failing encoder logs an error without failing the episode. This works for every
+capgym corpus.
