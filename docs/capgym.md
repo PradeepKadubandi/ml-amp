@@ -257,7 +257,7 @@ BEHAVIOR-1K). The launcher prints the same count at the end.
 
 ### Reading an episode
 
-- **Trace page.** `tools/amp_timeline.py` (at the repository root, standard library only) renders
+- **Trace page.** `tools/amp_timeline.py` (standard library only) renders
   one episode's trace as a single HTML page: per model turn, the thinking summary, the code sent
   to the python tool, what the harness did while it ran, the tool's output, the images the model
   looked at, and a filmstrip. Run it with any Python 3:
