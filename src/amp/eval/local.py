@@ -16,6 +16,7 @@ from amp.contracts.eval import (
     DELIVERED_STATUSES,
     EpisodeResult,
     NodeRuntime,
+    ENVIRONMENT_FAULT,
     is_retryable,
 )
 from amp.contracts.trace import NullTracer
@@ -135,7 +136,14 @@ def _run_units(units: list[StudyUnit], launcher, *, study: Study, layouts: dict,
         else:
             res = run_unit(req, slot, runtime=runtime, run_dir=layouts[u.ref.arm_id].root,
                            tracer=tracer, abort=abort, options=options, provenance=provenance)
-        if is_retryable(res.to_record()) and attempt <= retries and not abort.is_set():
+        fault = res.status == ENVIRONMENT_FAULT
+        if fault:
+            # A broken env (e.g. blank cameras) breaks every unit after it the same way: stop
+            # starting units, so no more model calls are spent on it.
+            tracer.event("eval.local.environment_fault", {
+                "task": req.task, "episode": req.episode, "error": res.error}, lvl="error")
+            abort.set()
+        elif is_retryable(res.to_record()) and attempt <= retries and not abort.is_set():
             todo.put((u, attempt + 1, task_set))
             return
         with lock:

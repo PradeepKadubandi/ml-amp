@@ -77,12 +77,15 @@ UNIT_STATUSES = {
     "lost": "the robot moved but no score was recorded (e.g. its worker lost the job); final, never run again",
     "canceled": "its job was canceled before or while it ran",
     "error": "deterministic preamble failure; never retried",
+    "environment_fault": "the agent (or its preflight check) found the env broken, e.g. blank "
+                         "camera images; unscored, stops the run that hit it, re-run on resume",
 }
-RETRYABLE_STATUSES = frozenset({"infra_error"})
+ENVIRONMENT_FAULT = "environment_fault"
+RETRYABLE_STATUSES = frozenset({"infra_error", ENVIRONMENT_FAULT})
 
 
 def is_retryable(rec: dict) -> bool:
-    """A unit record that may run again: infra_error, except a void one."""
+    """A unit record that may run again: infra_error or environment_fault, except a void one."""
     return rec.get("status") in RETRYABLE_STATUSES and rec.get("void") is not True
 
 
