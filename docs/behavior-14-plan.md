@@ -101,7 +101,8 @@ Record for each episode:
 - turns, env steps used versus the horizon, and cost.
 
 Classify the main failure using the episode's trace (`episodes/*/trace/agent.jsonl`,
-`eval.jsonl`) and the video. Suggested categories:
+`eval.jsonl`) and the video. Build the
+trace page with `tools/amp_timeline.py` (see `capgym.md`, "Reading an episode"). Suggested categories:
 
 - **Perception:** misidentified the object or misjudged its pose.
 - **Grasp and manipulation:** missed grasps, dropped objects, a bad approach.

@@ -255,6 +255,27 @@ The paper's success rate for a corpus is `summary.json`'s `total.success_rate` f
 configuration: successes over scored episodes (3,000 for LIBERO-PRO, 700 for robosuite, 50 for
 BEHAVIOR-1K). The launcher prints the same count at the end.
 
+### Reading an episode
+
+- **Trace page.** `tools/amp_timeline.py` (at the repository root, standard library only) renders
+  one episode's trace as a single HTML page: per model turn, the thinking summary, the code sent
+  to the python tool, what the harness did while it ran, the tool's output, the images the model
+  looked at, and a filmstrip. Run it with any Python 3:
+
+  ```bash
+  python tools/amp_timeline.py <output>/<config>/agentic/episodes/<task>__<episode_id>/ \
+      --embed -o timeline.html
+  ```
+
+  `--embed` inlines the images, giving one portable file (about 40 MB for a 200-turn episode).
+  Without it the page references the images by relative path, so keep it next to the trace, which
+  is where it is written when `-o` is omitted.
+- **Cost so far.** Each turn's `cost_usd` (an estimate from a price table) is in
+  `episodes/<task>__<id>/trace/agent.jsonl`, in the `agent.llm.usage` events; during a run the
+  folder is `episodes/_live_<id>/`. Sum it to follow a run's spend.
+- **Rollout videos** (with `AMP_CAPGYM_VIDEO=1`): `<output>/<config>/robolab_*/<task>/`, one
+  `head_<k>.mp4`, `left-wrist_<k>.mp4` and `right-wrist_<k>.mp4` per trial.
+
 ## BEHAVIOR Challenge tasks
 
 `--corpus behavior-1k-challenge` runs CaP-X's `env_configs/r1pro/b1k_<activity>.yaml` tasks the way
